@@ -6,7 +6,7 @@ public class GridTeleport : MonoBehaviour
 {
     [SerializeField] private GridTeleport targetTeleport;
 
-    private static bool isTeleporting;
+    private bool isTeleporting;
 
     private void Awake()
     {
@@ -23,13 +23,15 @@ public class GridTeleport : MonoBehaviour
 
     private void OnTriggerEnter(Collider other)
     {
-        if (isTeleporting)
+        if (isTeleporting ||
+            targetTeleport == null ||
+            targetTeleport.isTeleporting)
             return;
 
         GridPlayerController player =
             other.GetComponentInParent<GridPlayerController>();
 
-        if (player == null || targetTeleport == null)
+        if (player == null)
             return;
 
         StartCoroutine(TeleportPlayer(player));
@@ -38,13 +40,14 @@ public class GridTeleport : MonoBehaviour
     private IEnumerator TeleportPlayer(GridPlayerController player)
     {
         isTeleporting = true;
+        targetTeleport.isTeleporting = true;
 
         player.TeleportTo(targetTeleport.transform.position);
-             
-        yield return new WaitForFixedUpdate();
 
+        yield return new WaitForFixedUpdate();
         yield return new WaitForSeconds(0.3f);
 
         isTeleporting = false;
+        targetTeleport.isTeleporting = false;
     }
 }

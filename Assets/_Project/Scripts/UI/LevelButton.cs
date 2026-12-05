@@ -1,3 +1,4 @@
+
 using UnityEngine;
 using UnityEngine.UI;
 using UnityEngine.SceneManagement;
@@ -27,6 +28,9 @@ public class LevelButton : MonoBehaviour
         if (levelButton == null)
             levelButton = GetComponent<Button>();
 
+        if (buttonText == null)
+            buttonText = GetComponentInChildren<TMP_Text>(true);
+
         if (levelButton != null)
             levelButton.onClick.AddListener(LoadLevel);
 
@@ -47,6 +51,12 @@ public class LevelButton : MonoBehaviour
             return;
         }
 
+        if (levelButton == null)
+            levelButton = GetComponent<Button>();
+
+        if (buttonText == null)
+            buttonText = GetComponentInChildren<TMP_Text>(true);
+
         bool unlocked = saveService.IsLevelUnlocked(levelNumber);
 
         if (levelButton != null)
@@ -54,9 +64,19 @@ public class LevelButton : MonoBehaviour
 
         if (buttonText != null)
         {
+            buttonText.gameObject.SetActive(true);
+            buttonText.enabled = true;
+
             buttonText.text = unlocked
                 ? "LEVEL " + levelNumber
                 : "LEVEL " + levelNumber + " (LOCKED)";
+        }
+        else
+        {
+            Debug.LogError(
+                "LevelButton: TMP_Text not found on level button " + levelNumber,
+                this
+            );
         }
     }
 
@@ -74,3 +94,4 @@ public class LevelButton : MonoBehaviour
         SceneManager.LoadScene(sceneName);
     }
 }
+

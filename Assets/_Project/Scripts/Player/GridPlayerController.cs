@@ -1,5 +1,7 @@
+
 using UnityEngine;
 using UnityEngine.InputSystem;
+using Zenject;
 
 public class GridPlayerController : MonoBehaviour
 {
@@ -11,11 +13,12 @@ public class GridPlayerController : MonoBehaviour
     [SerializeField] private int gridHeight = 7;
     [SerializeField] private float cellSize = 1f;
 
-    [Header("Level")]
-    [SerializeField] private LevelLoader levelLoader;
+    private LevelLoader levelLoader;
+    private LevelStrategyManager strategyManager;
+    private SignalBus signalBus;
 
-    [Header("Strategy")]
-    [SerializeField] private LevelStrategyManager strategyManager;
+    private GridSwitch[] switches = new GridSwitch[0];
+    private GridBlock[] blocks = new GridBlock[0];
 
     private InputAction moveAction;
     private InputAction undoAction;
@@ -24,58 +27,86 @@ public class GridPlayerController : MonoBehaviour
     private CommandHistory commandHistory;
 
     private int moveCount;
+    private int currentLevelNumber;
+    private bool hasUsedUndo;
     private bool isLevelCompleted;
+    private bool isInitialized;
+    private bool isSubscribed;
 
     private readonly Collider[] hitBuffer = new Collider[16];
 
     private void Awake()
     {
         commandHistory = new CommandHistory();
+    }
 
-        if (strategyManager == null)
-            strategyManager = FindFirstObjectByType<LevelStrategyManager>();
-
-        if (levelLoader == null)
-            levelLoader = FindFirstObjectByType<LevelLoader>();
-
-        if (levelLoader != null && levelLoader.CurrentLevel != null)
+    public void Initialize(
+        LevelLoader loader,
+        LevelStrategyManager strategy,
+        LevelData levelData,
+        GridSwitch[] levelSwitches,
+        GridBlock[] levelBlocks,
+        SignalBus bus)
+    {
+        if (levelData == null)
         {
-            LevelData data = levelLoader.CurrentLevel;
+            Debug.LogError("GridPlayerController: LevelData is null!", this);
+            return;
+        }
 
-            gridWidth = data.gridWidth;
-            gridHeight = data.gridHeight;
-            cellSize = data.cellSize;
-        }
-        else
+        if (bus == null)
         {
-            Debug.LogWarning(
-                "GridPlayerController: LevelData not found. Using default grid settings."
-            );
+            Debug.LogError("GridPlayerController: SignalBus is null!", this);
+            return;
         }
+
+        levelLoader = loader;
+        strategyManager = strategy;
+        signalBus = bus;
+
+        currentLevelNumber = levelData.levelNumber;
+        hasUsedUndo = false;
+
+        gridWidth = levelData.gridWidth;
+        gridHeight = levelData.gridHeight;
+        cellSize = levelData.cellSize;
+
+        switches = levelSwitches ?? new GridSwitch[0];
+        blocks = levelBlocks ?? new GridBlock[0];
 
         gridPosition = new Vector2Int(
             Mathf.RoundToInt(transform.position.x / cellSize),
             Mathf.RoundToInt(transform.position.z / cellSize)
         );
 
-        if (strategyManager == null)
-        {
-            Debug.LogError(
-                "GridPlayerController: LevelStrategyManager is not assigned!",
-                this
-            );
-        }
+        isInitialized = true;
+
+        SubscribeToSignals();
+
+        Physics.SyncTransforms();
+        RefreshSwitchState();
+
+        Debug.Log("GridPlayerController: Initialized successfully.", this);
     }
 
     private void Start()
     {
+        if (!isInitialized)
+        {
+            Debug.LogError(
+                "GridPlayerController: Initialize was not called!",
+                this
+            );
+            return;
+        }
+
         Physics.SyncTransforms();
         RefreshSwitchState();
     }
 
     private void OnEnable()
     {
-        GameEvents.OnLevelFailed += HandleLevelFailed;
+        SubscribeToSignals();
 
         if (inputActions == null)
         {
@@ -104,7 +135,7 @@ public class GridPlayerController : MonoBehaviour
 
     private void OnDisable()
     {
-        GameEvents.OnLevelFailed -= HandleLevelFailed;
+        UnsubscribeFromSignals();
 
         if (moveAction != null)
         {
@@ -119,14 +150,34 @@ public class GridPlayerController : MonoBehaviour
         }
     }
 
-    private void HandleLevelFailed()
+    private void SubscribeToSignals()
+    {
+        if (signalBus == null ||
+            isSubscribed ||
+            !isActiveAndEnabled)
+            return;
+
+        signalBus.Subscribe<LevelFailedSignal>(HandleLevelFailed);
+        isSubscribed = true;
+    }
+
+    private void UnsubscribeFromSignals()
+    {
+        if (signalBus == null || !isSubscribed)
+            return;
+
+        signalBus.Unsubscribe<LevelFailedSignal>(HandleLevelFailed);
+        isSubscribed = false;
+    }
+
+    private void HandleLevelFailed(LevelFailedSignal signal)
     {
         isLevelCompleted = true;
     }
 
     private void OnMove(InputAction.CallbackContext context)
     {
-        if (isLevelCompleted)
+        if (!isInitialized || isLevelCompleted)
             return;
 
         Vector2 input = context.ReadValue<Vector2>();
@@ -143,7 +194,7 @@ public class GridPlayerController : MonoBehaviour
 
     private void TryMove(Vector2Int direction)
     {
-        if (isLevelCompleted)
+        if (!isInitialized || isLevelCompleted)
             return;
 
         Vector3 previousPosition = transform.position;
@@ -173,6 +224,7 @@ public class GridPlayerController : MonoBehaviour
             switch (block.BlockType)
             {
                 case GridBlockType.Normal:
+
                     if (!IsInsideGrid(blockNextPosition))
                         return;
 
@@ -183,30 +235,27 @@ public class GridPlayerController : MonoBehaviour
                     break;
 
                 case GridBlockType.Light:
+
                     if (!TryGetLightBlockDestination(
                         blockNextPosition,
                         direction,
                         block.transform.position.y,
                         out blockNextWorldPosition))
-                    {
                         return;
-                    }
+
                     break;
 
                 case GridBlockType.Heavy:
+
                     Vector2Int secondCell = blockNextPosition + direction;
 
                     if (!IsInsideGrid(blockNextPosition) ||
                         !IsInsideGrid(secondCell))
-                    {
                         return;
-                    }
 
                     if (FindBlockAt(GridToWorld(blockNextPosition)) != null ||
                         FindBlockAt(GridToWorld(secondCell)) != null)
-                    {
                         return;
-                    }
 
                     blockNextWorldPosition = GridToWorld(blockNextPosition);
                     blockNextWorldPosition.y = block.transform.position.y;
@@ -242,7 +291,7 @@ public class GridPlayerController : MonoBehaviour
 
         strategyManager?.RegisterMove();
 
-        GameEvents.RaiseMoveCountChanged(moveCount);
+        signalBus.Fire(new MoveCountChangedSignal(moveCount));
 
         Physics.SyncTransforms();
 
@@ -251,10 +300,10 @@ public class GridPlayerController : MonoBehaviour
 
         if (!isLevelCompleted)
         {
-            GameEvents.RaisePlayerMoved(
+            signalBus.Fire(new PlayerMovedSignal(
                 previousPosition,
                 transform.position
-            );
+            ));
         }
 
         if (!isLevelCompleted &&
@@ -265,7 +314,7 @@ public class GridPlayerController : MonoBehaviour
 
             Debug.Log("Level failed! No moves remaining.");
 
-            GameEvents.RaiseLevelFailed();
+            signalBus.Fire(new LevelFailedSignal());
         }
     }
 
@@ -303,12 +352,16 @@ public class GridPlayerController : MonoBehaviour
 
     private void OnUndo(InputAction.CallbackContext context)
     {
-        if (isLevelCompleted || commandHistory.Count == 0)
+        if (!isInitialized ||
+            isLevelCompleted ||
+            commandHistory.Count == 0)
             return;
 
         Vector3 previousPosition = transform.position;
 
         commandHistory.UndoLastCommand();
+
+        hasUsedUndo = true;
 
         gridPosition = new Vector2Int(
             Mathf.RoundToInt(transform.position.x / cellSize),
@@ -319,7 +372,7 @@ public class GridPlayerController : MonoBehaviour
 
         strategyManager?.UndoMove();
 
-        GameEvents.RaiseMoveCountChanged(moveCount);
+        signalBus.Fire(new MoveCountChangedSignal(moveCount));
 
         Physics.SyncTransforms();
 
@@ -328,10 +381,10 @@ public class GridPlayerController : MonoBehaviour
 
         if (!isLevelCompleted)
         {
-            GameEvents.RaisePlayerMoved(
+            signalBus.Fire(new PlayerMovedSignal(
                 previousPosition,
                 transform.position
-            );
+            ));
         }
     }
 
@@ -355,33 +408,10 @@ public class GridPlayerController : MonoBehaviour
         return null;
     }
 
-    private GridGoal FindGoalAt(Vector3 position)
-    {
-        int hitCount = Physics.OverlapSphereNonAlloc(
-            position,
-            cellSize * 0.6f,
-            hitBuffer
-        );
-
-        for (int i = 0; i < hitCount; i++)
-        {
-            GridGoal goal =
-                hitBuffer[i].GetComponentInParent<GridGoal>();
-
-            if (goal != null)
-                return goal;
-        }
-
-        return null;
-    }
-
     private void RefreshSwitchState()
     {
-        GridSwitch[] switches =
-            FindObjectsByType<GridSwitch>(FindObjectsSortMode.None);
-
-        GridBlock[] blocks =
-            FindObjectsByType<GridBlock>(FindObjectsSortMode.None);
+        if (!isInitialized)
+            return;
 
         foreach (GridSwitch gridSwitch in switches)
         {
@@ -397,7 +427,9 @@ public class GridPlayerController : MonoBehaviour
             {
                 foreach (GridBlock block in blocks)
                 {
-                    if (block == null || !block.enabled || !block.IsPushable)
+                    if (block == null ||
+                        !block.enabled ||
+                        !block.IsPushable)
                         continue;
 
                     if (IsSameGridCell(
@@ -427,6 +459,9 @@ public class GridPlayerController : MonoBehaviour
 
     public void TeleportTo(Vector3 destination)
     {
+        if (!isInitialized || isLevelCompleted)
+            return;
+
         Vector3 previousPosition = transform.position;
 
         transform.position = new Vector3(
@@ -447,10 +482,10 @@ public class GridPlayerController : MonoBehaviour
 
         if (!isLevelCompleted)
         {
-            GameEvents.RaisePlayerMoved(
+            signalBus.Fire(new PlayerMovedSignal(
                 previousPosition,
                 transform.position
-            );
+            ));
         }
     }
 
@@ -472,8 +507,11 @@ public class GridPlayerController : MonoBehaviour
 
             isLevelCompleted = true;
 
-            goal.Complete();
+            int memoriesAwarded = hasUsedUndo ? 2 : 3;
+
+            goal.Complete(currentLevelNumber, memoriesAwarded);
             strategyManager?.CompleteLevel();
+
             return;
         }
     }

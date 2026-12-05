@@ -1,3 +1,4 @@
+
 using UnityEngine;
 using UnityEngine.UI;
 using Zenject;
@@ -11,6 +12,9 @@ public class ResetProgressUI : MonoBehaviour
     [SerializeField] private Button resetButton;
     [SerializeField] private Button confirmButton;
     [SerializeField] private Button cancelButton;
+
+    [Header("Level Buttons")]
+    [SerializeField] private LevelButton[] levelButtons;
 
     private SaveService saveService;
 
@@ -69,11 +73,14 @@ public class ResetProgressUI : MonoBehaviour
 
     private void RefreshLevelButtons()
     {
-        LevelButton[] buttons =
-            FindObjectsByType<LevelButton>(FindObjectsSortMode.None);
+        if (levelButtons == null)
+            return;
 
-        foreach (LevelButton button in buttons)
-            button.RefreshButtonState();
+        foreach (LevelButton button in levelButtons)
+        {
+            if (button != null)
+                button.RefreshButtonState();
+        }
     }
 
     private void OnDestroy()

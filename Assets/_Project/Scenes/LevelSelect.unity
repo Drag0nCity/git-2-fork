@@ -771,8 +771,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   _scriptableObjectInstallers: []
-  _monoInstallers:
-  - {fileID: 921046953}
+  _monoInstallers: []
   _installerPrefabs: []
   _findSiblingMonoInstallers: 0
   _autoRun: 1
@@ -2032,6 +2031,7 @@ MonoBehaviour:
   resetButton: {fileID: 1566501703}
   confirmButton: {fileID: 823773269}
   cancelButton: {fileID: 789070550}
+  levelButtons: []
 --- !u!1 &998768672
 GameObject:
   m_ObjectHideFlags: 0

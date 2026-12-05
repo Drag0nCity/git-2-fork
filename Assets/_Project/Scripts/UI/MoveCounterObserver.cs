@@ -1,25 +1,33 @@
 using UnityEngine;
 using TMPro;
+using Zenject;
 
 public class MoveCounterObserver : MonoBehaviour
 {
     [SerializeField] private TMP_Text moveCounterText;
 
-    private void OnEnable()
+    private SignalBus signalBus;
+
+    [Inject]
+    private void Construct(SignalBus bus)
     {
-        GameEvents.OnMoveCountChanged += UpdateMoveCounter;
+        signalBus = bus;
+        signalBus.Subscribe<MoveCountChangedSignal>(UpdateMoveCounter);
     }
 
-    private void OnDisable()
+    private void OnDestroy()
     {
-        GameEvents.OnMoveCountChanged -= UpdateMoveCounter;
+        if (signalBus != null)
+        {
+            signalBus.Unsubscribe<MoveCountChangedSignal>(UpdateMoveCounter);
+        }
     }
 
-    private void UpdateMoveCounter(int moveCount)
+    private void UpdateMoveCounter(MoveCountChangedSignal signal)
     {
         if (moveCounterText != null)
         {
-            moveCounterText.text = "Moves: " + moveCount;
+            moveCounterText.text = "Moves: " + signal.MoveCount;
         }
     }
 }

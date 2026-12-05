@@ -1,6 +1,8 @@
+
 using System.Collections;
-using UnityEngine;
 using TMPro;
+using UnityEngine;
+using Zenject;
 
 public class EyeObserver : MonoBehaviour
 {
@@ -23,8 +25,30 @@ public class EyeObserver : MonoBehaviour
     [SerializeField, Range(0f, 1f)] private float maxAlpha = 1f;
     [SerializeField, Min(0.1f)] private float pulseSpeed = 3f;
 
+    private SignalBus signalBus;
+
     private bool isOpen;
     private bool hasFailed;
+    private bool isSubscribed;
+
+    public void SetWarningText(TMP_Text text)
+    {
+        warningText = text;
+
+        if (warningText == null)
+        {
+            Debug.LogError("EyeObserver: Warning Text reference is null!", this);
+            return;
+        }
+
+        HideWarning();
+    }
+
+    public void SetSignalBus(SignalBus bus)
+    {
+        signalBus = bus;
+        SubscribeToSignals();
+    }
 
     private void Awake()
     {
@@ -37,25 +61,42 @@ public class EyeObserver : MonoBehaviour
         if (visionZone == null)
             Debug.LogError("EyeObserver: Vision Zone is not assigned!", this);
 
-        if (warningText == null)
-            Debug.LogError("EyeObserver: Warning Text is not assigned!", this);
-
         SetClosed();
-        HideWarning();
     }
 
     private void OnEnable()
     {
-        GameEvents.OnPlayerMoved += HandlePlayerMoved;
+        SubscribeToSignals();
     }
 
     private void OnDisable()
     {
-        GameEvents.OnPlayerMoved -= HandlePlayerMoved;
+        UnsubscribeFromSignals();
+    }
+
+    private void SubscribeToSignals()
+    {
+        if (signalBus == null || isSubscribed || !isActiveAndEnabled)
+            return;
+
+        signalBus.Subscribe<PlayerMovedSignal>(HandlePlayerMoved);
+        isSubscribed = true;
+    }
+
+    private void UnsubscribeFromSignals()
+    {
+        if (signalBus == null || !isSubscribed)
+            return;
+
+        signalBus.Unsubscribe<PlayerMovedSignal>(HandlePlayerMoved);
+        isSubscribed = false;
     }
 
     private void Start()
     {
+        if (warningText == null)
+            Debug.LogError("EyeObserver: Warning Text was not provided!", this);
+
         StartCoroutine(EyeCycle());
     }
 
@@ -142,13 +183,18 @@ public class EyeObserver : MonoBehaviour
         warningText.gameObject.SetActive(false);
     }
 
-    private void HandlePlayerMoved(Vector3 previousPosition, Vector3 currentPosition)
+    private void HandlePlayerMoved(PlayerMovedSignal signal)
     {
         if (!isOpen || hasFailed || visionZone == null)
             return;
 
-        bool wasVisible = visionZone.ContainsPosition(previousPosition);
-        bool isVisible = visionZone.ContainsPosition(currentPosition);
+        bool wasVisible = visionZone.ContainsPosition(
+            signal.PreviousPosition
+        );
+
+        bool isVisible = visionZone.ContainsPosition(
+            signal.CurrentPosition
+        );
 
         if (wasVisible || isVisible)
         {
@@ -156,7 +202,7 @@ public class EyeObserver : MonoBehaviour
 
             Debug.Log("EyeObserver: Player was caught!");
 
-            GameEvents.RaiseLevelFailed();
+            signalBus.Fire(new LevelFailedSignal());
         }
     }
 }

@@ -1,5 +1,7 @@
+
 using System.Collections;
 using UnityEngine;
+using Zenject;
 
 [RequireComponent(typeof(BoxCollider))]
 public class GridSwitch : MonoBehaviour
@@ -11,12 +13,21 @@ public class GridSwitch : MonoBehaviour
     [SerializeField] private bool useTimer = false;
     [SerializeField, Min(1)] private int openForMoves = 3;
 
+    private SignalBus signalBus;
+
     private bool isOccupied;
     private bool wasPhysicallyOccupied;
 
     private int remainingMoves;
     private bool timerRunning;
     private bool skipActivationMove;
+    private bool isSubscribed;
+
+    public void Initialize(SignalBus bus)
+    {
+        signalBus = bus;
+        SubscribeToSignals();
+    }
 
     private void Awake()
     {
@@ -33,12 +44,34 @@ public class GridSwitch : MonoBehaviour
 
     private void OnEnable()
     {
-        GameEvents.OnPlayerMoved += HandlePlayerMoved;
+        SubscribeToSignals();
     }
 
     private void OnDisable()
     {
-        GameEvents.OnPlayerMoved -= HandlePlayerMoved;
+        UnsubscribeFromSignals();
+    }
+
+    private void SubscribeToSignals()
+    {
+        if (signalBus == null ||
+            isSubscribed ||
+            !isActiveAndEnabled)
+        {
+            return;
+        }
+
+        signalBus.Subscribe<PlayerMovedSignal>(HandlePlayerMoved);
+        isSubscribed = true;
+    }
+
+    private void UnsubscribeFromSignals()
+    {
+        if (signalBus == null || !isSubscribed)
+            return;
+
+        signalBus.Unsubscribe<PlayerMovedSignal>(HandlePlayerMoved);
+        isSubscribed = false;
     }
 
     private void Start()
@@ -78,7 +111,7 @@ public class GridSwitch : MonoBehaviour
         timerRunning = true;
 
         SetActive(true);
-               
+
         skipActivationMove = true;
         StartCoroutine(ResetSkipFlagNextFrame());
 
@@ -94,9 +127,7 @@ public class GridSwitch : MonoBehaviour
         skipActivationMove = false;
     }
 
-    private void HandlePlayerMoved(
-        Vector3 previousPosition,
-        Vector3 currentPosition)
+    private void HandlePlayerMoved(PlayerMovedSignal signal)
     {
         if (!useTimer || !timerRunning)
             return;

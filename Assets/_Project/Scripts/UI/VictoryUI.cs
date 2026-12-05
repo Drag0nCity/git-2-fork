@@ -15,12 +15,17 @@ public class VictoryUI : MonoBehaviour
     [SerializeField] private Button defeatMenuButton;
 
     private SaveService saveService;
+    private SignalBus signalBus;
     private bool progressSaved;
 
     [Inject]
-    private void Construct(SaveService service)
+    private void Construct(SaveService service, SignalBus bus)
     {
         saveService = service;
+        signalBus = bus;
+
+        signalBus.Subscribe<LevelCompletedSignal>(ShowVictory);
+        signalBus.Subscribe<LevelFailedSignal>(ShowDefeat);
     }
 
     private void Awake()
@@ -34,9 +39,6 @@ public class VictoryUI : MonoBehaviour
 
     private void OnEnable()
     {
-        GameEvents.OnLevelCompleted += ShowVictory;
-        GameEvents.OnLevelFailed += ShowDefeat;
-
         if (menuButton != null)
             menuButton.onClick.AddListener(ReturnToMenu);
 
@@ -46,9 +48,6 @@ public class VictoryUI : MonoBehaviour
 
     private void OnDisable()
     {
-        GameEvents.OnLevelCompleted -= ShowVictory;
-        GameEvents.OnLevelFailed -= ShowDefeat;
-
         if (menuButton != null)
             menuButton.onClick.RemoveListener(ReturnToMenu);
 
@@ -56,31 +55,48 @@ public class VictoryUI : MonoBehaviour
             defeatMenuButton.onClick.RemoveListener(ReturnToMenu);
     }
 
-    private void ShowVictory()
+    private void OnDestroy()
     {
+        if (signalBus != null)
+        {
+            signalBus.Unsubscribe<LevelCompletedSignal>(ShowVictory);
+            signalBus.Unsubscribe<LevelFailedSignal>(ShowDefeat);
+        }
+    }
+
+    private void ShowVictory(LevelCompletedSignal signal)
+    {
+        if (progressSaved)
+            return;
+
+        progressSaved = true;
+
         if (victoryPanel != null)
             victoryPanel.SetActive(true);
 
-        if (!progressSaved)
+        if (saveService == null)
         {
-            if (saveService != null)
-            {
-                int completedLevel = saveService.Data.currentLevel;
-                saveService.CompleteLevel(completedLevel);
-                progressSaved = true;
-
-                Debug.Log("Level " + completedLevel + " progress saved!");
-            }
-            else
-            {
-                Debug.LogError("VictoryUI: SaveService was not injected!");
-            }
+            Debug.LogError("VictoryUI: SaveService was not injected!");
+            return;
         }
+
+        saveService.CompleteLevel(signal.LevelNumber);
+
+        saveService.AwardMemories(
+            signal.LevelNumber,
+            signal.MemoriesAwarded
+        );
+
+        Debug.Log(
+            "Level " + signal.LevelNumber +
+            " completed! Memories earned: " +
+            signal.MemoriesAwarded
+        );
 
         Time.timeScale = 0f;
     }
 
-    private void ShowDefeat()
+    private void ShowDefeat(LevelFailedSignal signal)
     {
         if (defeatPanel != null)
             defeatPanel.SetActive(true);
@@ -96,4 +112,3 @@ public class VictoryUI : MonoBehaviour
         SceneManager.LoadScene("MainMenu");
     }
 }
-
